@@ -1,0 +1,9 @@
+# build output
+/build/
+/t
+*.o
+*.elf
+*.map
+.DS_Store
+Thumbs.db
+.vscode/
