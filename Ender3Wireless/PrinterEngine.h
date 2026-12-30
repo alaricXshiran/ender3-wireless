@@ -1,3 +1,4 @@
+// Made by Alaric Shiran
 // Talks to Marlin over serial: line numbers, checksums, resends, heating,
 // pause/resume/cancel. No Arduino code in here, so it can be tested on a PC.
 #pragma once
@@ -16,6 +17,7 @@ struct GcodeFile {
   virtual bool open(const char* name) = 0;
   virtual int read(char* buf, size_t len) = 0;  // <= 0 at the end or on failure
   virtual uint32_t size() = 0;
+  virtual bool ready() { return true; }  // false while the next lines are still being fetched
   virtual void close() = 0;
   virtual ~GcodeFile() {}
 };
@@ -67,7 +69,7 @@ class PrinterEngine {
 
  private:
   enum Heat { NONE, HOTEND, BED };
-  enum LineResult { GOT_LINE, NO_MORE, READ_ERROR, TOO_LONG };
+  enum LineResult { GOT_LINE, SKIPPED, NOT_YET, NO_MORE, READ_ERROR, TOO_LONG };
   static const int HISTORY = 8;
   static const size_t MAX_TEXT = 80;  // Marlin accepts 96 with number and checksum
 

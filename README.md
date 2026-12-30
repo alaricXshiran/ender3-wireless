@@ -1,3 +1,4 @@
+<!-- Made by Alaric Shiran -->
 # Wireless printing for an Ender 3 Pro (SKR Mini E3 V2)
 
 The ESP32 hosts a small website on your WiFi. You upload G-code from your PC,
@@ -10,13 +11,18 @@ during the print.
 |---|---|
 | <img src="docs/images/website-printing.png" width="440" alt="Website during a print: progress, temperatures, Pause and Cancel buttons, file list"> | <img src="docs/images/website-phone.png" width="230" alt="Website on a phone in dark mode, ready to print"> |
 
-*The real website, shown with sample files and temperatures.*
+<img src="docs/images/website-upload.png" width="480" alt="Dark mode during an upload: bar with percentage, speed, time left and a Cancel upload button">
+
+*The real website, shown with sample files and temperatures. Switch between Auto, Light
+and Dark at the top. Each phone or PC remembers its own choice.*
 
 **What it can do**
 - Upload from the browser, or straight from PrusaSlicer, OrcaSlicer or Cura
 - Start, pause, resume and cancel a print, with live temperatures and time left
 - Emergency stop
 - Preheat, home and move the printer before a print
+- Password on the website, and nothing is sent to the internet
+- Light and dark mode, with bars for loading, uploading, heating and printing
 
 **Contents:** [Put it on the ESP32](#1-put-it-on-the-esp32) ·
 [WiFi](#2-connect-it-to-your-wifi) ·
@@ -24,11 +30,12 @@ during the print.
 [First print](#4-first-print) ·
 [SD card](#5-add-the-microsd-module-later) ·
 [Slicer](#6-print-straight-from-your-slicer) ·
+[Password and privacy](#password-and-privacy) ·
 [How it behaves](#how-it-behaves) ·
 [How it works](#how-it-works)
 
-**Tested so far:** the print logic against a simulated printer, and the website and
-slicer uploads in an ESP32 emulator. **Not tested yet:** a real board, WiFi, the SD
+**Tested so far:** the print logic against a simulated printer, and the website, password,
+internet block and slicer uploads in an ESP32 emulator. **Not tested yet:** a real board, WiFi, the SD
 card, the slicer programs themselves, or your printer. Stay beside the printer for the first few prints.
 
 ## What's here
@@ -65,14 +72,16 @@ connecting.
 
 1. On your phone or PC, join the WiFi **Ender3-Setup**, password **printer123**.
 2. A setup page should open. If it doesn't, go to `http://192.168.4.1`.
-3. Pick your home network (2.4 GHz only) and enter its password.
+3. Pick your home network (2.4 GHz only) and enter its password. Then choose a
+   password for the printer's website, at least 4 characters.
 4. Go back to your home WiFi and open **http://ender3.local**. If that name doesn't
    work, use the number address. It is in the Arduino Serial Monitor (115200 baud),
    and on the printer's screen once the printer is wired up.
 
-<img src="docs/images/wifi-setup.png" width="260" alt="Setup page asking for the network name and password">
+<img src="docs/images/wifi-setup.png" width="260" alt="Setup page asking for the network name, its password and a website password">
 
 Wrong password or new router? Hold the BOOT button for 3 seconds to start over.
+This clears the WiFi and the website password.
 
 ## 3. Wire it to the printer
 
@@ -145,7 +154,29 @@ the address and API key to copy.
 | Cura | Install the **OctoPrint Connection** plugin, then add the address by hand |
 
 Uploading and printing in one step starts the printer at once, so check that the bed
-is clear first. Anyone with the API key can start a print.
+is clear first. The slicer uses the API key, not the website password, so anyone with
+the key can start a print.
+
+## Password and privacy
+
+**Password**
+- Each browser asks once and then stays logged in for up to a year, or until you log
+  out or change the password.
+- Change it, or log out, under **Website password** at the bottom of the website.
+  Changing it logs out every other browser. The slicer's API key stays the same.
+- After 5 wrong tries, logging in is locked for 30 seconds.
+- Forgot it? Hold the BOOT button for 3 seconds, then set up the WiFi and password again.
+
+**Nothing leaves your home network**
+- The program never contacts the internet: no cloud, accounts, update checks or
+  statistics. The website loads nothing from outside either.
+- As a second barrier, the ESP32 throws away the router's address as its way out, so it
+  can only reach devices on your home network. The website also tells the browser
+  to refuse connections to anywhere else.
+- Your PC and phone must therefore be on the same network as the ESP32, not on a guest WiFi.
+- Inside your home network the website uses plain HTTP, so someone already on your WiFi
+  with the right tools could read the password. Use one you don't use anywhere else.
+- Don't forward a port to the ESP32 on your router.
 
 ## How it behaves
 
@@ -169,8 +200,9 @@ is clear first. Anyone with the API key can start a print.
 - **ESP32 loses power or a wire comes off during a print:** nothing can tell the
   printer to cool down, so it **stays hot**. Don't leave it unattended.
 - Uploads and deletes are blocked during a print, so the print can't stutter.
+- The upload bar counts what the ESP32 has really stored. The buttons, including
+  Emergency stop, keep working during an upload.
 - Don't use it while you print from the printer's own SD card.
-- The website has no login. Keep it on your home network and don't open it to the internet.
 
 ![Simulated temperatures: during a 40 minute pause the nozzle switches off after 30 minutes while the bed stays at 60 °C, then Resume reheats the nozzle](docs/images/temperatures.svg)
 
@@ -218,11 +250,20 @@ sequenceDiagram
 | Part of the code | Job |
 |---|---|
 | `PrinterEngine.cpp` | Sends the file, handles resends, heating, pause and cancel |
-| `Ender3Wireless.ino` | WiFi, website and slicer requests, file storage |
+| `HttpServer.cpp` | Talks to several browsers at once and keeps their connections open |
+| `Ender3Wireless.ino` | WiFi, website, password, internet block, slicer requests, file storage |
 | `page.h` | The website itself |
 
-Printing runs as its own task with a higher priority than the website, so a slow
-browser can't hold up a print.
+What keeps it smooth:
+
+- Printing runs as its own task with a higher priority than the website, so a slow
+  browser can't hold up a print.
+- The next 16 KB of the file are always read ahead, so a short pause of the SD card
+  doesn't reach the printer.
+- The printer's answer wakes the ESP32 at once, instead of being noticed at the next look.
+- Moves are sent without the spaces inside them, which Marlin doesn't need.
+- Pages stay in the browser and are only fetched again when they change.
+- Uploads are stored in 16 KB pieces, which SD cards handle better than small ones.
 
 ## Running the tests
 

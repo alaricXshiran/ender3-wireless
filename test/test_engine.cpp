@@ -1,3 +1,4 @@
+// Made by Alaric Shiran
 // Runs the real print engine against a simulated Marlin printer.
 #include "../Ender3Wireless/PrinterEngine.h"
 #include <cstdio>
@@ -6,6 +7,7 @@
 #include <random>
 #include <vector>
 #include <cmath>
+#include <cctype>
 using namespace std;
 
 static int fails = 0;
@@ -56,6 +58,11 @@ struct Sim : SerialPort {
       size_t sp = s.find(' ');
       s = s.substr(sp + 1, a - sp - 1);
     }
+    if (s.size() > 2 && s[0] == 'G' && s[1] >= '0' && s[1] <= '3' && !isdigit(s[2])) {  // moves arrive without spaces
+      if (s.find(' ') != string::npos) { printf("  move sent with spaces: %s\n", s.c_str()); fails++; }
+      string w; for (size_t i = 0; i < s.size(); i++) { if (i && isalpha(s[i])) w += ' '; w += s[i]; }
+      s = w;
+    }
     cmds.push_back({s, t});
     maxInFlight = max(maxInFlight, (int)cmds.size());
   }
@@ -99,6 +106,8 @@ struct Sim : SerialPort {
 
 struct MemFile : GcodeFile {
   string d; size_t at = 0; bool isOpen = false; size_t failAt = SIZE_MAX;
+  int slow = 0, calls = 0;  // slow = how many times in a row the card is not ready
+  bool ready() override { if (!slow || ++calls > slow) { calls = 0; return true; } return false; }
   bool open(const char* n) override { at = 0; isOpen = true; return strcmp(n, "missing"); }
   int read(char* b, size_t n) override { if (at >= failAt) return -1; n = min(n, d.size() - at); memcpy(b, d.data() + at, n); at += n; return n; }
   uint32_t size() override { return d.size(); }
@@ -149,6 +158,12 @@ int main() {
   cleanOrNoisy("lost oks, new Marlin", true, 0, 0.01, 3000);
   cleanOrNoisy("lost oks + noise, BTT Marlin", false, 0.0005, 0.01, 3000);
   cleanOrNoisy("lost oks + noise, new Marlin", true, 0.0005, 0.01, 3000);
+
+  { puts("slow SD card, and a preview picture that must not block the website");
+    Rig r; vector<string> x; string pic; for (int i = 0; i < 3000; i++) pic += "; " + string(76, 'A') + "\n";
+    r.f.d = pic + gcode(3000, &x); r.f.slow = 50; CHECK(r.begin());
+    CHECK(r.until([&]{ return r.e.filePos() > pic.size(); }, 600000));
+    CHECK(r.finish()); CHECK(!r.e.lastFailed()); CHECK(r.s.done == full(x)); }
 
   { puts("pause and resume (relative and absolute E)");
     for (bool relE : {true, false}) {

@@ -1,3 +1,4 @@
+// Made by Alaric Shiran
 // Everything you might want to change is in this file.
 #pragma once
 
@@ -12,12 +13,13 @@
 #define SD_SCK_PIN  18
 #define SD_MISO_PIN 19
 #define SD_MOSI_PIN 23
+#define SD_SPEED_HZ 10000000  // 20000000 is faster, but only with short wires and a 3.3V-only module
 
 // ---------- Network ----------
 #define DEVICE_NAME    "ender3"         // the site is http://ender3.local
 #define SETUP_AP_NAME  "Ender3-Setup"   // WiFi network the ESP32 makes on first start
 #define SETUP_AP_PASS  "printer123"     // at least 8 characters
-#define WIFI_RESET_PIN 0                // BOOT button: hold 3 s to choose WiFi again
+#define WIFI_RESET_PIN 0                // BOOT button: hold 3 s to choose WiFi and password again
 
 // ---------- Where the head goes when you press Pause ----------
 #define PARK_X        5     // mm

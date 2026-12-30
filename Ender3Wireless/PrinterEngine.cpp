@@ -1,3 +1,4 @@
+// Made by Alaric Shiran
 #include "PrinterEngine.h"
 #include "config.h"
 #include <ctype.h>
@@ -43,8 +44,13 @@ const char* PrinterEngine::stateName() const {
 // ------------------------------------------------------------------ serial link
 
 void PrinterEngine::transmit(uint32_t n) {
+  const char* text = history_[n % HISTORY];
   char line[MAX_TEXT + 24];
-  int len = snprintf(line, sizeof line, "N%lu %s", (unsigned long)n, history_[n % HISTORY]);
+  int len = snprintf(line, sizeof line, "N%lu ", (unsigned long)n);
+  // Marlin doesn't need the spaces inside a move, and the line gets there sooner without them.
+  bool isMove = text[0] == 'G' && text[1] >= '0' && text[1] <= '3' && text[2] == ' ';
+  for (const char* p = text; *p; p++)
+    if (!isMove || *p != ' ') line[len++] = *p;
   uint8_t cs = 0;
   for (int i = 0; i < len; i++) cs ^= (uint8_t)line[i];
   len += snprintf(line + len, sizeof line - len, "*%u\n", cs);
@@ -307,6 +313,8 @@ bool PrinterEngine::step(uint32_t now) {
       char line[MAX_TEXT + 1];
       switch (nextFileLine(line)) {
         case GOT_LINE: dispatch(line); return true;
+        case SKIPPED: return true;
+        case NOT_YET: return false;
         case TOO_LONG: stopPrint("The file has a line that is too long for the printer.", true); return true;
         case READ_ERROR: stopPrint("The file could not be read to the end. Check the SD card.", true); return true;
         case NO_MORE:
@@ -327,7 +335,10 @@ bool PrinterEngine::step(uint32_t now) {
 
 PrinterEngine::LineResult PrinterEngine::nextFileLine(char* out) {
   char note[40];
-  for (;;) {
+  // Long stretches without commands, such as preview pictures, are read in small
+  // portions so that the website gets a turn in between.
+  for (int lines = 0; lines < 16; lines++) {
+    if (bufPos_ >= bufLen_ && pos_ < size_ && !file_.ready()) return NOT_YET;
     size_t n = 0, noteLen = 0;
     bool comment = false, tooLong = false, ended = false;
     for (;;) {
@@ -363,6 +374,7 @@ PrinterEngine::LineResult PrinterEngine::nextFileLine(char* out) {
     }
     if (ended) return NO_MORE;
   }
+  return SKIPPED;
 }
 
 void PrinterEngine::trackModes(const char* s) {
